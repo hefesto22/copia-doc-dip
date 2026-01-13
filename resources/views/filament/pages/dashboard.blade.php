@@ -2,7 +2,41 @@
     @php
         $cantidadCarrito = collect($this->getCarrito())->sum('cantidad');
         $carrito = $this->getCarrito();
+        $facturasRestantes = $this->facturasRestantes;
     @endphp
+
+    {{-- Alerta de facturas restantes --}}
+    @if ($facturasRestantes !== null && $facturasRestantes <= 15)
+        @if ($facturasRestantes <= 0)
+            <div class="mb-4 p-4 rounded-lg border bg-red-50 border-red-300 dark:bg-red-900/20 dark:border-red-700">
+                <div class="flex items-center gap-3">
+                    <span class="text-2xl">🚫</span>
+                    <div>
+                        <h4 class="font-semibold text-red-800 dark:text-red-200">
+                            Rango de facturas agotado
+                        </h4>
+                        <p class="text-red-700 dark:text-red-300 text-sm">
+                            Ha alcanzado el límite de facturas autorizadas. Solicite un nuevo rango a la SAR para continuar facturando.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        @else
+            <div class="mb-4 p-4 rounded-lg border bg-yellow-50 border-yellow-300 dark:bg-yellow-900/20 dark:border-yellow-700">
+                <div class="flex items-center gap-3">
+                    <span class="text-2xl">⚠️</span>
+                    <div>
+                        <h4 class="font-semibold text-yellow-800 dark:text-yellow-200">
+                            Facturas por agotarse
+                        </h4>
+                        <p class="text-yellow-700 dark:text-yellow-300 text-sm">
+                            Solo le quedan <strong>{{ $facturasRestantes }}</strong> facturas disponibles en su rango autorizado. Solicite un nuevo rango a la SAR.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        @endif
+    @endif
 
     {{-- Botón "Ver carrito" con badge --}}
     <div class="flex justify-end mb-4">
@@ -31,13 +65,13 @@
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 sm:px-6 lg:px-8 py-4 gap-4">
                 <div class="flex items-center gap-3">
                     <span class="text-3xl text-teal-500">🛒</span>
-                    <h2 class="text-2xl font-semibold text-gray-900">Carrito de Compras</h2>
+                    <h2 class="text-2xl font-semibold text-gray-900 dark:text-white">Carrito de Compras</h2>
                 </div>
                 <div class="flex items-center ml-6">
                     <label class="inline-flex items-center space-x-2">
-                        <input type="checkbox" wire:model="facturaSinCai"
+                        <input type="checkbox" wire:model.live="facturaSinCai"
                             class="rounded border-gray-300 text-teal-600 shadow-sm focus:ring-teal-500">
-                        <span class="text-gray-700 text-sm"> Factura sin CAI</span>
+                        <span class="text-gray-700 dark:text-gray-300 text-sm"> Factura sin CAI</span>
                     </label>
                 </div>
             </div>
@@ -45,12 +79,36 @@
 
 
         <div class="px-4 sm:px-6 lg:px-8 py-4 space-y-6 overflow-y-auto">
+            
+            {{-- Alerta de facturas restantes dentro del modal --}}
+            @if ($facturasRestantes !== null && $facturasRestantes <= 15 && !$this->facturaSinCai)
+                @if ($facturasRestantes <= 0)
+                    <div class="p-3 rounded-lg border bg-red-50 border-red-300 dark:bg-red-900/20 dark:border-red-700">
+                        <div class="flex items-center gap-2">
+                            <span class="text-lg">🚫</span>
+                            <p class="text-red-700 dark:text-red-300 text-sm">
+                                <strong>Rango agotado.</strong> No puede emitir más facturas con CAI.
+                            </p>
+                        </div>
+                    </div>
+                @else
+                    <div class="p-3 rounded-lg border bg-yellow-50 border-yellow-300 dark:bg-yellow-900/20 dark:border-yellow-700">
+                        <div class="flex items-center gap-2">
+                            <span class="text-lg">⚠️</span>
+                            <p class="text-yellow-700 dark:text-yellow-300 text-sm">
+                                <strong>{{ $facturasRestantes }}</strong> facturas restantes en su rango.
+                            </p>
+                        </div>
+                    </div>
+                @endif
+            @endif
+
             @if (count($carrito))
                 {{-- Productos --}}
                 <x-filament::card class="p-4 space-y-4">
                     <div class="overflow-x-auto">
-                        <table class="min-w-[600px] w-full table-auto text-sm text-gray-700">
-                            <thead class="bg-gray-100 border-b">
+                        <table class="min-w-[600px] w-full table-auto text-sm text-gray-700 dark:text-gray-300">
+                            <thead class="bg-gray-100 dark:bg-gray-800 border-b">
                                 <tr>
                                     <th class="px-3 py-2 text-left">Producto</th>
                                     <th class="px-3 py-2 text-right">Precio</th>
@@ -128,28 +186,28 @@
                 <div class="grid grid-cols-1 gap-6">
                     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         <x-filament::card class="p-6 space-y-4">
-                            <div class="flex justify-between text-gray-700">
+                            <div class="flex justify-between text-gray-700 dark:text-gray-300">
                                 <span>Subtotal (sin ISV)</span>
                                 <span class="font-semibold">L {{ number_format($this->subtotalSinISV, 2) }}</span>
                             </div>
                             @php $d = $this->isvDesglosado; @endphp
                             @if ($d['isv15'] > 0)
-                                <div class="flex justify-between text-gray-700">
+                                <div class="flex justify-between text-gray-700 dark:text-gray-300">
                                     <span>ISV 15%</span>
                                     <span class="font-semibold">L {{ number_format($d['isv15'], 2) }}</span>
                                 </div>
                             @endif
                             @if ($d['isv18'] > 0)
-                                <div class="flex justify-between text-gray-700">
+                                <div class="flex justify-between text-gray-700 dark:text-gray-300">
                                     <span>ISV 18%</span>
                                     <span class="font-semibold">L {{ number_format($d['isv18'], 2) }}</span>
                                 </div>
                             @endif
-                            <div class="border-t pt-3 flex justify-between text-gray-700">
+                            <div class="border-t pt-3 flex justify-between text-gray-700 dark:text-gray-300">
                                 <span>Total ISV</span>
                                 <span class="font-semibold">L {{ number_format($this->totalISV, 2) }}</span>
                             </div>
-                            <div class="flex justify-between text-gray-700">
+                            <div class="flex justify-between text-gray-700 dark:text-gray-300">
                                 <span>Bruto</span>
                                 <span class="font-semibold">L
                                     {{ number_format($this->subtotalSinISV + $this->totalISV, 2) }}</span>
@@ -158,7 +216,7 @@
 
                         <x-filament::card class="p-6 space-y-4">
                             <label class="block text-gray-700 dark:text-gray-200 font-medium">Descuento (Lps)</label>
-                            <input type="number" wire:model.defer="descuento" wire:keydown.enter="$refresh"
+                            <input type="number" wire:model.blur="descuento" wire:keydown.enter="$refresh"
                                 wire:change="$refresh"
                                 class="w-full border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-lg px-3 py-2 focus:ring-teal-500 focus:border-teal-500 transition" />
                             <div class="border-t dark:border-gray-600 pt-4 flex justify-between items-center">
@@ -177,23 +235,23 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-sm text-gray-700 dark:text-gray-200">Nombre</label>
-                            <input type="text" wire:model.defer="nombre_cliente" placeholder="Juan Pérez"
+                            <input type="text" wire:model.blur="nombre_cliente" placeholder="Juan Pérez"
                                 class="w-full border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-lg px-3 py-2 focus:ring-teal-500 focus:border-teal-500 transition" />
                         </div>
                         <div>
                             <label class="block text-sm text-gray-700 dark:text-gray-200">RTN</label>
-                            <input type="text" wire:model.defer="rtn_cliente" placeholder="0000-0000-00000"
+                            <input type="text" wire:model.blur="rtn_cliente" placeholder="0000-0000-00000"
                                 class="w-full border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-lg px-3 py-2 focus:ring-teal-500 focus:border-teal-500 transition" />
                         </div>
                         <div class="sm:col-span-2">
                             <label class="block text-sm text-gray-700 dark:text-gray-200">Dirección</label>
-                            <textarea wire:model.defer="direccion_cliente" rows="2" placeholder="Colonia, Ciudad, País"
+                            <textarea wire:model.blur="direccion_cliente" rows="2" placeholder="Colonia, Ciudad, País"
                                 class="w-full border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-lg px-3 py-2 focus:ring-teal-500 focus:border-teal-500 resize-none transition"></textarea>
                         </div>
                     </div>
                 </x-filament::card>
             @else
-                <p class="text-center text-gray-500">El carrito está vacío.</p>
+                <p class="text-center text-gray-500 dark:text-gray-400">El carrito está vacío.</p>
             @endif
         </div>
 
@@ -202,12 +260,22 @@
                 <x-filament::button color="danger" wire:click="descartarVenta" class="w-full sm:w-auto">
                     🗑️ Descartar venta
                 </x-filament::button>
-                <x-filament::button color="primary" wire:click="imprimirFactura" wire:loading.attr="disabled"
-                    wire:target="imprimirFactura" class="w-full sm:w-auto">
-                    <span wire:loading.remove wire:target="imprimirFactura">🧾 Imprimir factura</span>
-                    <span wire:loading wire:target="imprimirFactura">⌛ Generando...</span>
-                </x-filament::button>
-
+                
+                @if ($facturasRestantes !== null && $facturasRestantes <= 0 && !$this->facturaSinCai)
+                    <x-filament::button color="gray" disabled class="w-full sm:w-auto">
+                        🚫 Sin facturas disponibles
+                    </x-filament::button>
+                @else
+                    <button type="button" 
+                        wire:click="imprimirFactura"
+                        wire:loading.attr="disabled"
+                        wire:target="imprimirFactura"
+                        class="inline-flex items-center justify-center gap-1 font-medium rounded-lg border transition-colors focus:outline-none focus:ring-offset-2 focus:ring-2 focus:ring-inset filament-button h-9 px-4 text-sm text-white shadow focus:ring-white border-transparent bg-primary-600 hover:bg-primary-500 focus:bg-primary-700 focus:ring-offset-primary-700 w-full sm:w-auto"
+                        style="background-color: #10b981;">
+                        <span wire:loading.remove wire:target="imprimirFactura">🧾 Imprimir factura</span>
+                        <span wire:loading wire:target="imprimirFactura">⌛ Generando...</span>
+                    </button>
+                @endif
             </div>
         </x-slot>
     </x-filament::modal>

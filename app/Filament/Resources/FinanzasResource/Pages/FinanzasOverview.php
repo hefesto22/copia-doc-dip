@@ -33,16 +33,42 @@ class FinanzasOverview extends Page
     public ?string $fechaInicio;
     public ?string $fechaFin;
 
+    // Fecha mínima permitida para contabilidad
+    private string $fechaMinima = '2026-01-01';
+
     public function mount(): void
     {
-        $this->fechaInicio = request()->get('fechaInicio', now()->subMonth()->format('Y-m-d'));
-        $this->fechaFin = request()->get('fechaFin', now()->format('Y-m-d'));
+        // Por defecto: primer y último día del mes actual
+        $inicioMes = now()->startOfMonth()->format('Y-m-d');
+        $finMes = now()->endOfMonth()->format('Y-m-d');
+
+        // Si el inicio del mes es antes de 2026, usar fecha mínima
+        if ($inicioMes < $this->fechaMinima) {
+            $inicioMes = $this->fechaMinima;
+        }
+
+        // Obtener valores del request o usar los valores por defecto del mes
+        $fechaInicioRequest = request()->get('fechaInicio', $inicioMes);
+        $fechaFinRequest = request()->get('fechaFin', $finMes);
+
+        // Validar que no sea anterior a 2026
+        $this->fechaInicio = $fechaInicioRequest < $this->fechaMinima ? $this->fechaMinima : $fechaInicioRequest;
+        $this->fechaFin = $fechaFinRequest < $this->fechaMinima ? $this->fechaMinima : $fechaFinRequest;
 
         $this->actualizarDatos();
     }
 
     public function updated($property): void
     {
+        // Validar que las fechas no sean anteriores a 2026
+        if ($property === 'fechaInicio' && $this->fechaInicio < $this->fechaMinima) {
+            $this->fechaInicio = $this->fechaMinima;
+        }
+
+        if ($property === 'fechaFin' && $this->fechaFin < $this->fechaMinima) {
+            $this->fechaFin = $this->fechaMinima;
+        }
+
         if (in_array($property, ['fechaInicio', 'fechaFin', 'facturasPage', 'reparacionesPage'])) {
             $this->actualizarDatos();
         }

@@ -14,10 +14,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
-//aca es donde estaba 
 use Illuminate\Support\Facades\DB;
-// aca inicie en facturas 
-
 use App\Models\Factura;
 use App\Models\ProductosFactura;
 use App\Models\Item;
@@ -31,29 +28,6 @@ use Illuminate\Support\Facades\Gate;
  * Esta clase representa la página principal del escritorio en la aplicación Filament.
  * Proporciona funcionalidades como la visualización de productos, la gestión de un carrito de compras,
  * y la generación de facturas.
- * 
- * Funcionalidades principales:
- * - Visualización de productos disponibles (computadoras, consolas, productos).
- * - Gestión de un carrito de compras reactivo.
- * - Cálculo de totales (subtotal, ISV, total final).
- * - Generación de facturas con validaciones de rango y stock.
- * 
- * Métodos destacados:
- * - `getTableQuery`: Define la consulta principal para obtener los productos disponibles según el rol del usuario.
- * - `getTableColumns`: Configura las columnas visibles en la tabla de productos.
- * - `getTableActions`: Define las acciones disponibles en la tabla, como agregar al carrito.
- * - `agregarAlCarrito`: Agrega un producto al carrito de compras.
- * - `modificarCantidad`: Modifica la cantidad de un producto en el carrito.
- * - `imprimirFactura`: Genera una factura basada en los productos del carrito.
- * 
- * Propiedades importantes:
- * - `$carrito`: Almacena los productos seleccionados en el carrito.
- * - `$descuento`: Representa el descuento aplicado al total.
- * - `$listeners`: Define eventos Livewire para refrescar el carrito.
- * 
- * Notas:
- * - La clase utiliza consultas SQL directas para combinar datos de múltiples tablas.
- * - Se implementan validaciones específicas para roles de usuario y stock disponible.
  */
 class Dashboard extends Page implements HasTable
 {
@@ -69,6 +43,9 @@ class Dashboard extends Page implements HasTable
 
     /** 💸 Descuento aplicado */
     public ?float $descuento = null;
+
+    /** 📊 Facturas restantes en el rango */
+    public ?int $facturasRestantes = null;
 
     /** 🔄 Listener para refrescar si fuera necesario */
     protected $listeners = [
@@ -90,6 +67,57 @@ class Dashboard extends Page implements HasTable
     {
         abort_unless(static::canAccess(), 403);
         $this->carrito = session()->get('carrito', []);
+        
+        // Verificar facturas restantes al cargar la página
+        $this->verificarFacturasRestantes();
+    }
+
+    /**
+     * Verifica cuántas facturas quedan en el rango autorizado
+     * y muestra alertas si quedan pocas o se agotaron
+     */
+    public function verificarFacturasRestantes(): void
+    {
+        $authUser = Auth::user();
+        $empresaUserId = $authUser->role_id === 3
+            ? $authUser->created_by
+            : $authUser->id;
+
+        $empresa = \App\Models\DatosEmpresa::where('user_id', $empresaUserId)->first();
+
+        if (!$empresa || !$empresa->rango_hasta) {
+            return;
+        }
+
+        $actual = $empresa->numero_actual ?? $empresa->rango_desde;
+        
+        if (!$actual) {
+            return;
+        }
+
+        $correlativoActual = intval(substr($actual, -8));
+        $correlativoHasta = intval(substr($empresa->rango_hasta, -8));
+        
+        $this->facturasRestantes = $correlativoHasta - $correlativoActual;
+
+        // Alerta cuando quedan 15 o menos facturas
+        if ($this->facturasRestantes <= 15 && $this->facturasRestantes > 0) {
+            Notification::make()
+                ->title('⚠️ Facturas por agotarse')
+                ->body("Solo le quedan {$this->facturasRestantes} facturas disponibles. Solicite un nuevo rango a la SAR.")
+                ->warning()
+                ->persistent()
+                ->send();
+        } 
+        // Alerta cuando se agotó el rango
+        elseif ($this->facturasRestantes <= 0) {
+            Notification::make()
+                ->title('🚫 Rango de facturas agotado')
+                ->body("Ha alcanzado el límite de facturas autorizadas. Debe solicitar un nuevo rango a la SAR para continuar facturando.")
+                ->danger()
+                ->persistent()
+                ->send();
+        }
     }
 
 
@@ -118,7 +146,7 @@ class Dashboard extends Page implements HasTable
 
         // Encargado: ve lo suyo, de su propietario, y de sus compañeros
         elseif ($auth->role_id === 3) {
-            $propietarioId = $auth->created_by; // Suponiendo que el encargado fue creado por su propietario
+            $propietarioId = $auth->created_by;
             $companerosIds = User::where('created_by', $propietarioId)
                 ->where('id', '!=', $auth->id)
                 ->pluck('id')
@@ -457,8 +485,6 @@ class Dashboard extends Page implements HasTable
     }
 
 
-    //aca funcionna bien ya
-
     public $facturaSinCai = false;
 
     public function imprimirFactura()
@@ -477,9 +503,9 @@ class Dashboard extends Page implements HasTable
                 : $authUser->id;
 
             $empresa = \App\Models\DatosEmpresa::where('user_id', $empresaUserId)->first();
-            // Validar que exista una empresa registrada
 
             if (! $empresa) {
+                DB::rollBack();
                 Notification::make()->title('No hay empresa registrada')->danger()->send();
                 return;
             }
@@ -490,6 +516,7 @@ class Dashboard extends Page implements HasTable
 
             if ($usarCai) {
                 if ($empresa->fecha_limite_emision && now()->gt($empresa->fecha_limite_emision)) {
+                    DB::rollBack();
                     Notification::make()
                         ->title('Vencida la fecha límite de emisión')
                         ->body('No se puede emitir facturas después del ' . $empresa->fecha_limite_emision->format('d/m/Y'))
@@ -498,18 +525,15 @@ class Dashboard extends Page implements HasTable
                     return;
                 }
 
-                // Determinar número actual o inicial
                 $actual = $empresa->numero_actual ?? $empresa->rango_desde;
-
-                // Separar prefijo y correlativo
                 $prefijo = substr($actual, 0, -8);
                 $correlativoActual = intval(substr($actual, -8));
                 $correlativoNuevo = $correlativoActual + 1;
 
                 $nuevoNumero = $prefijo . str_pad($correlativoNuevo, 8, '0', STR_PAD_LEFT);
 
-                // Validar que no se pase del rango
                 if ($nuevoNumero > $empresa->rango_hasta) {
+                    DB::rollBack();
                     Notification::make()
                         ->title('Rango autorizado agotado')
                         ->body('Se ha alcanzado el número máximo autorizado por SAR')
@@ -541,6 +565,11 @@ class Dashboard extends Page implements HasTable
             if ($usarCai) {
                 $empresa->numero_actual = $numeroFactura;
                 $empresa->save();
+                
+                // Actualizar el contador de facturas restantes después de emitir
+                $correlativoHasta = intval(substr($empresa->rango_hasta, -8));
+                $correlativoNuevoActual = intval(substr($numeroFactura, -8));
+                $this->facturasRestantes = $correlativoHasta - $correlativoNuevoActual;
             }
 
             foreach ($this->carrito as $item) {
@@ -579,7 +608,7 @@ class Dashboard extends Page implements HasTable
                     'total_isv'       => round($item['precio'] * $item['cantidad'] * ($item['isv'] / 100), 2),
                     'subtotal'        => round($item['precio'] * $item['cantidad'], 2),
                     'total'           => round(($item['precio'] * $item['cantidad']) * (1 + ($item['isv'] / 100)), 2),
-                    'costo'           => $modelo->costo ?? 0, // 👈 Aquí se guarda el costo automáticamente
+                    'costo'           => $modelo->costo ?? 0,
                 ]);
             }
 
